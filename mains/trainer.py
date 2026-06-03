@@ -8,6 +8,7 @@
 file description:：
 
 """
+import logging
 import sys
 sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
 
@@ -19,6 +20,8 @@ from utils.config import Config, USE_CUDA
 from modules.joint_model import JointModel
 from data_loader.data_process import ModelDataPreparation
 import math
+
+logger = logging.getLogger(__name__)
 
 from seqeval.metrics import f1_score
 from seqeval.metrics import precision_score
@@ -81,7 +84,7 @@ class Trainer:
         
     def train(self):
         print('STARTING TRAIN...')
-        self.num_sample_total = len(train_loader) * self.config.batch_size
+        self.num_sample_total = len(self.train_dataset) * self.config.batch_size
         f1_ner_total_best = 0
         self.print_model()
         for epoch in range(self.config.epochs):
@@ -139,14 +142,18 @@ class Trainer:
             # 模型保存模块
             if epoch > 16 and f1_ner_final_train > f1_ner_total_best:
                 f1_ner_total_best = f1_ner_final_train
-                torch.save({
-                    'epoch': epoch+1, 'state_dict': model.state_dict(), 'f1_best': f1_ner_total,
-                    'optimizer': self.optimizer.state_dict(),
-                },
-                self.config.model_best_save_path + str(epoch) + 'm-' + 'p' + str("%.2f"%(correct_score_total / len(self.train_dataset))) +
-                'f'+str("%.2f"%(f1_ner_total/self.num_sample_total*self.config.batch_size)) + 'n'+str("%.2f"%(loss_ner_total/self.num_sample_total)) +
-                'r'+str("%.2f"%(loss_rel_total/self.num_sample_total)) + '.pth'
+                save_path = (
+                    self.config.model_best_save_path + str(epoch) + 'm-' + 'p' + str("%.2f"%(correct_score_total / len(self.train_dataset))) +
+                    'f'+str("%.2f"%(f1_ner_total/self.num_sample_total*self.config.batch_size)) + 'n'+str("%.2f"%(loss_ner_total/self.num_sample_total)) +
+                    'r'+str("%.2f"%(loss_rel_total/self.num_sample_total)) + '.pth'
                 )
+                try:
+                    torch.save({
+                        'epoch': epoch+1, 'state_dict': self.model.state_dict(), 'f1_best': f1_ner_total_best,
+                        'optimizer': self.optimizer.state_dict(),
+                    }, save_path)
+                except Exception as e:
+                    logger.error("Failed to save model to '%s': %s", save_path, e)
                 
     def train_batch(self, data_item):
         self.optimizer.zero_grad()

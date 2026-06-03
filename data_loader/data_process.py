@@ -15,11 +15,14 @@ file description:：
 
 '''
 import json
+import logging
 import torch
 import copy
 from utils.config import Config, USE_CUDA
 import codecs
 # import jieba
+
+logger = logging.getLogger(__name__)
 
 
 class ModelDataPreparation:
@@ -48,12 +51,11 @@ class ModelDataPreparation:
             so_tokened_length = len(so_tokened)
             idx_start = _index_q_list_in_k_list(q_list=so_tokened, k_list=text_tokened)
             if idx_start is None:
-                tokener_error_flag = True
-                '''
-                实体: "1981年"  原句: "●1981年2月27日，中国人口学会成立"
-                so_tokened ['1981', '年']  text_tokened ['●', '##19', '##81', '年', '2', '月', '27', '日', '，', '中', '国', '人', '口', '学', '会', '成', '立']
-                so_tokened 无法在 text_tokened 找到！原因是bert_tokenizer.tokenize 分词增添 “##” 所致！
-                '''
+                logger.warning(
+                    "Entity '%s' (type=%s) not found in tokenized text. "
+                    "This may be caused by bert_tokenizer adding '##' prefixes.",
+                    subject_object, so_type
+                )
             else:  # 给实体开始处标 B 其它位置标 I
                 labeling_list[idx_start] = "B-" + so_type
                 if so_tokened_length == 2:
@@ -113,44 +115,52 @@ class ModelDataPreparation:
             self.rel2id[rel] = i
 
         self.token2id = {}
-        if self.config.encode_name == 'gru':
-            with open('../data/vec.txt', 'r', encoding='utf-8') as f:  # ../data/vec.txt
-                cnt = 0
-                for line in f:
-                    word = line.split(' ')[0]
-                    self.token2id[word] = cnt
-                    cnt += 1
-        elif self.config.encode_name == 'bert':
-            with open('../pretrained/bert-base-chinese/vocab.txt', 'r', encoding='utf-8') as f:  # ../data/vec.txt
-                cnt = 0
-                for line in f:
-                    word = line.split(' ')[0].strip()
-                    # if word[0] == '#' and word[1] == '#':
-                    #     word = word[2]
-                    self.token2id[word] = cnt
-                    cnt += 1
-        elif self.config.encode_name == 'albert':
-            with open('../pretrained/albert_chinese_tiny/vocab.txt', 'r', encoding='utf-8') as f:  # ../data/vec.txt
+        vocab_paths = {
+            'gru': '../data/vec.txt',
+            'bert': '../pretrained/bert-base-chinese/vocab.txt',
+            'albert': '../pretrained/albert_chinese_tiny/vocab.txt',
+        }
+        vocab_path = vocab_paths.get(self.config.encode_name)
+        if vocab_path is None:
+            raise ValueError(
+                "Unknown encode_name '{}'. Expected one of: {}".format(
+                    self.config.encode_name, list(vocab_paths.keys())
+                )
+            )
+        try:
+            with open(vocab_path, 'r', encoding='utf-8') as f:
                 cnt = 0
                 for line in f:
                     word = line.split(' ')[0].strip()
-                    # if word[0] == '#' and word[1] == '#':
-                    #     word = word[2]
-                    # print(word)
                     self.token2id[word] = cnt
                     cnt += 1
+        except FileNotFoundError:
+            raise FileNotFoundError(
+                "Vocabulary file not found at '{}'. Please ensure the "
+                "pretrained files are downloaded.".format(vocab_path)
+            )
     
     def get_data(self, file_path, is_test=False, is_eval=False):
         data = []
         cnt = 0
-        with open(file_path, 'r', encoding='utf-8') as f:
+        try:
+            f = open(file_path, 'r', encoding='utf-8')
+        except FileNotFoundError:
+            raise FileNotFoundError(
+                "Data file not found at '{}'. Please check the path.".format(file_path)
+            )
+        with f:
             for line in f:
                 cnt += 1
                 if cnt > self.config.num_sample:
                     break
                 if is_eval and cnt > self.config.num_sample_eval:
                     break
-                data_item = json.loads(line)
+                try:
+                    data_item = json.loads(line)
+                except json.JSONDecodeError:
+                    logger.warning("Skipping malformed JSON at line %d in '%s'", cnt, file_path)
+                    continue
                 if not is_test:
                     spo_list = data_item['spo_list']
                 else:
