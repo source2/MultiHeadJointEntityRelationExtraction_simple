@@ -8,6 +8,7 @@
 file description:：
 
 """
+import logging
 import sys
 
 sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
@@ -17,6 +18,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 from tqdm import tqdm
 from utils.config import Config, USE_CUDA
+
+logger = logging.getLogger(__name__)
 
 from data_loader.data_process import ModelDataPreparation
 import math
@@ -78,7 +81,21 @@ class Trainer:
     
     def resume_work(self):
         # 恢复模型，继续训练
-        checkpoint = torch.load(self.config.checkpoint_path_resume)
+        path = self.config.checkpoint_path_resume
+        try:
+            checkpoint = torch.load(path)
+        except FileNotFoundError:
+            raise FileNotFoundError(
+                "Checkpoint not found at '{}'. Cannot resume training.".format(path)
+            )
+        except Exception as e:
+            raise RuntimeError("Failed to load checkpoint from '{}': {}".format(path, e))
+        for key in ('model_dict', 'optimizer_dict', 'scheduler_dict', 'epoch'):
+            if key not in checkpoint:
+                raise KeyError(
+                    "Checkpoint at '{}' is missing required key '{}'. "
+                    "Available keys: {}".format(path, key, list(checkpoint.keys()))
+                )
         self.model.load_state_dict(checkpoint['model_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_dict'])
         self.scheduler.load_state_dict(checkpoint['scheduler_dict'])
@@ -101,6 +118,12 @@ class Trainer:
             model_name = 'albert'
         elif self.config.encode_name == 'bert':
             model_name = 'bert'
+        else:
+            raise ValueError(
+                "Unknown encode_name '{}'. Expected one of: gru, albert, bert".format(
+                    self.config.encode_name
+                )
+            )
             
         precision_score_final_eval_best = 0
         for epoch in range(epoch_start, self.config.epochs):
@@ -117,20 +140,25 @@ class Trainer:
                 # 模型保存模块
                 if epoch > 8 and precision_score_final_eval > precision_score_final_eval_best:
                     precision_score_final_eval_best = precision_score_final_eval
-                    torch.save({
-                        'epoch': epoch + 1, 'model_dict': model.state_dict(), 'precision_best': precision_score_final_eval_best,
-                        'f1_best': f1_ner_final_eval,
-                        'optimizer': self.optimizer.state_dict(),
-                    },
+                    save_path = (
                         self.config.model_best_save_path + model_name + str(epoch) + 'm-' + 'p' + str(
                             "%.2f" % precision_score_final_eval) +
                         'f' + str("%.2f" % f1_ner_final_eval) + 'n' + str(
                             "%.2f" % ner_loss_final_eval) +
                         'r' + str("%.2f" % rel_loss_final_eval) + '.pth'
                     )
+                    try:
+                        torch.save({
+                            'epoch': epoch + 1, 'model_dict': self.model.state_dict(),
+                            'precision_best': precision_score_final_eval_best,
+                            'f1_best': f1_ner_final_eval,
+                            'optimizer': self.optimizer.state_dict(),
+                        }, save_path)
+                    except Exception as e:
+                        logger.error("Failed to save best model to '%s': %s", save_path, e)
             # 用于断点继续训练, 这里面保存的是训练时的评价指标，因为目前checkpoint不和eval过程产生联系
             if epoch > 0 and (epoch+1) % 2 == 0:
-                checkpoint = {
+                checkpoint_data = {
                     'epoch': epoch,
                     'model_dict': self.model.state_dict(), 'optimizer_dict': self.optimizer.state_dict(),
                     'scheduler_dict': self.scheduler.state_dict(),
@@ -140,14 +168,18 @@ class Trainer:
                     'rel_loss': rel_loss_final_train,
                 }
                 if not os.path.exists(self.config.checkpoint_path):
-                    os.mkdir(self.config.checkpoint_path)
-                torch.save(checkpoint,
-                           self.config.checkpoint_path + model_name + str(epoch) + 'm-' + 'ck' + 'p' + str(
-                               "%.2f" % precision_score_final_train) +
-                           'f' + str("%.2f" % f1_ner_final_train) + 'n' + str(
-                               "%.2f" % ner_loss_final_train) +
-                           'r' + str("%.2f" % rel_loss_final_train) + '.pth'
-                           )
+                    os.makedirs(self.config.checkpoint_path, exist_ok=True)
+                ckpt_path = (
+                    self.config.checkpoint_path + model_name + str(epoch) + 'm-' + 'ck' + 'p' + str(
+                        "%.2f" % precision_score_final_train) +
+                    'f' + str("%.2f" % f1_ner_final_train) + 'n' + str(
+                        "%.2f" % ner_loss_final_train) +
+                    'r' + str("%.2f" % rel_loss_final_train) + '.pth'
+                )
+                try:
+                    torch.save(checkpoint_data, ckpt_path)
+                except Exception as e:
+                    logger.error("Failed to save checkpoint to '%s': %s", ckpt_path, e)
     
     def recorder(self, epoch, ner_loss_final, rel_loss_final, f1_ner_final, precision_score_final, mode):
         # 实验效果记录模块 tensorboard 记录代码

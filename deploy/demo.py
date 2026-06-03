@@ -8,6 +8,7 @@
 file description:：
 
 """
+import logging
 import torch
 import sys
 sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
@@ -15,6 +16,8 @@ sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtractio
 from data_loader.data_process import ModelDataPreparation
 from mains.trainer_std import Trainer
 from utils.config import Config, USE_CUDA
+
+logger = logging.getLogger(__name__)
 
 config_global = Config()
 if config_global.use_adv:
@@ -36,12 +39,31 @@ def test():
     
     config = Config()
     num_sample_test = 0
-    with open(path_test, 'r', encoding='utf-8') as f:  # 统计预测样本数，设置为一个批次
-        for line in f:
-            num_sample_test += 1
+    try:
+        with open(path_test, 'r', encoding='utf-8') as f:  # 统计预测样本数，设置为一个批次
+            for line in f:
+                num_sample_test += 1
+    except FileNotFoundError:
+        raise FileNotFoundError(
+            "Test file not found at '{}'. Please check the path.".format(path_test)
+        )
+    if num_sample_test == 0:
+        raise ValueError("Test file '{}' is empty.".format(path_test))
     config.batch_size = num_sample_test
     model = JointModel(config)
-    model_dict = torch.load(PATH_MODEL)
+    try:
+        model_dict = torch.load(PATH_MODEL, map_location='cpu')
+    except FileNotFoundError:
+        raise FileNotFoundError(
+            "Model file not found at '{}'. Please check the path.".format(PATH_MODEL)
+        )
+    except Exception as e:
+        raise RuntimeError("Failed to load model from '{}': {}".format(PATH_MODEL, e))
+    if 'state_dict' not in model_dict:
+        raise KeyError(
+            "Model checkpoint at '{}' does not contain 'state_dict' key. "
+            "Available keys: {}".format(PATH_MODEL, list(model_dict.keys()))
+        )
     model.load_state_dict(model_dict['state_dict'])  # state_dict model_dict
 
     data_processor = ModelDataPreparation(config)

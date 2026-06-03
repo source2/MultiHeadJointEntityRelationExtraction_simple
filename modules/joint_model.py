@@ -8,6 +8,7 @@
 file description:：
 
 """
+import logging
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -17,6 +18,8 @@ from utils.config import USE_CUDA
 # from utils.FocalLoss import Focal_loss
 import json
 from transformers import AlbertModel, BertModel
+
+logger = logging.getLogger(__name__)
 
 
 def setup_seed(seed):
@@ -51,15 +54,23 @@ class JointModel(nn.Module):
             # self.word_embedding = nn.Embedding(config.vocab_size, config.embedding_dim)
         elif self.config.encode_name == 'bert':
             print("use bert")
-            # self.bert = BertModel.from_pretrained('../pretrained/bert-base-chinese')
-            self.bert = BertModel.from_pretrained('/home/xieminghui/Projects/EntityRelationExtraction/bert-base-chinese')
+            bert_path = '/home/xieminghui/Projects/EntityRelationExtraction/bert-base-chinese'
+            try:
+                self.bert = BertModel.from_pretrained(bert_path)
+            except Exception as e:
+                raise RuntimeError(
+                    "Failed to load BERT model from '{}': {}".format(bert_path, e)
+                )
             print("加载bert成功")
         elif self.config.encode_name == 'albert':
             print("use albert")
-            with open('../pretrained/albert_chinese_tiny/config.json', 'r') as f:
-                config_albert = json.load(f)
-            # self.albert = AlbertModel(config_albert)
-            self.albert = AlbertModel.from_pretrained('../pretrained/albert_chinese_tiny')
+            albert_path = '../pretrained/albert_chinese_tiny'
+            try:
+                self.albert = AlbertModel.from_pretrained(albert_path)
+            except Exception as e:
+                raise RuntimeError(
+                    "Failed to load ALBERT model from '{}': {}".format(albert_path, e)
+                )
             print("加载albert成功")
             # self.gru = nn.GRU(config.hidden_dim_lstm*2, config.hidden_dim_lstm, num_layers=config.num_layers,
             #                   batch_first=True,
