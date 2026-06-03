@@ -8,9 +8,10 @@
 file description:：
 
 """
+import os
 import sys
 
-sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))  # 添加路径
 
 import torch
 import torch.nn as nn
@@ -78,7 +79,7 @@ class Trainer:
     
     def resume_work(self):
         # 恢复模型，继续训练
-        checkpoint = torch.load(self.config.checkpoint_path_resume)
+        checkpoint = torch.load(self.config.checkpoint_path_resume, weights_only=False)
         self.model.load_state_dict(checkpoint['model_dict'])
         self.optimizer.load_state_dict(checkpoint['optimizer_dict'])
         self.scheduler.load_state_dict(checkpoint['scheduler_dict'])

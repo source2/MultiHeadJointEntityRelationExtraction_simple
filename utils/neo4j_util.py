@@ -37,8 +37,14 @@ def build_graph(rel_triple_list, neo4j_graph):
 # 查询实体的关系，包含出向和入向
 def entity_query(name_entity, neo4j_graph):
     name_entity = ''.join(name_entity.split())  # 去除制表符
-    res_outgoing = neo4j_graph.run("match (a{name:'%s'})-[rel]->(b) return a.name, b.name, rel" % name_entity).data()
-    res_incoming = neo4j_graph.run("match (a)-[rel]->(b{name:'%s'}) return a.name, b.name, rel" % name_entity).data()
+    res_outgoing = neo4j_graph.run(
+        "match (a{name:$name})-[rel]->(b) return a.name, b.name, rel",
+        parameters={"name": name_entity}
+    ).data()
+    res_incoming = neo4j_graph.run(
+        "match (a)-[rel]->(b{name:$name}) return a.name, b.name, rel",
+        parameters={"name": name_entity}
+    ).data()
     rel_outgoing, rel_incoming = [], []
     for item in res_outgoing:
         rel_outgoing.append([item['a.name'], item['b.name'], item['rel']['type']])
@@ -50,8 +56,10 @@ def entity_query(name_entity, neo4j_graph):
 # 查询具有某种关系的所有实体
 def rel_query(name_rel, neo4j_graph):
     name_rel = ''.join(name_rel.split())  # 去除制表符
-    relations = neo4j_graph.run("match (a)-[rel{type:'%s'}]->(b) return a.name, b.name, rel" % name_rel).data()
-    # res_incoming = neo4j_graph.run("match (a)-[rel]->(b{name:'%s'}) return a.name, b.name, rel" % name_entity).data()
+    relations = neo4j_graph.run(
+        "match (a)-[rel{type:$rel_type}]->(b) return a.name, b.name, rel",
+        parameters={"rel_type": name_rel}
+    ).data()
     # rel_outgoing, rel_incoming = [], []
     # for item in res_outgoing:
     #     rel_outgoing.append([item['a.name'], item['b.name'], item['rel']['type']])

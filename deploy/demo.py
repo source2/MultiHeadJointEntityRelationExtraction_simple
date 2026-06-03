@@ -9,8 +9,9 @@ file description:：
 
 """
 import torch
+import os
 import sys
-sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))  # 添加路径
 
 from data_loader.data_process import ModelDataPreparation
 from mains.trainer_std import Trainer
@@ -41,7 +42,7 @@ def test():
             num_sample_test += 1
     config.batch_size = num_sample_test
     model = JointModel(config)
-    model_dict = torch.load(PATH_MODEL)
+    model_dict = torch.load(PATH_MODEL, weights_only=False)
     model.load_state_dict(model_dict['state_dict'])  # state_dict model_dict
 
     data_processor = ModelDataPreparation(config)

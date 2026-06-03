@@ -8,8 +8,9 @@
 file description:：
 
 """
+import os
 import sys
-sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))  # 添加路径
 
 import torch
 import torch.nn as nn

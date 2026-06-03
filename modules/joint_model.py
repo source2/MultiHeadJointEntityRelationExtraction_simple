@@ -52,7 +52,7 @@ class JointModel(nn.Module):
         elif self.config.encode_name == 'bert':
             print("use bert")
             # self.bert = BertModel.from_pretrained('../pretrained/bert-base-chinese')
-            self.bert = BertModel.from_pretrained('/home/xieminghui/Projects/EntityRelationExtraction/bert-base-chinese')
+            self.bert = BertModel.from_pretrained('../pretrained/bert-base-chinese')
             print("加载bert成功")
         elif self.config.encode_name == 'albert':
             print("use albert")
