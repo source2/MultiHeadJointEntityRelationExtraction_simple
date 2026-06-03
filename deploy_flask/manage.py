@@ -19,15 +19,14 @@ file description:：
 
 from flask import Flask, render_template, request, jsonify
 import json
+import os
 import sys
-sys.path.append('/home/xieminghui/Projects/MultiHeadJointEntityRelationExtraction_simple/')  # 添加路径
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))  # 添加路径
 
 
 from py2neo import Graph
 from utils.neo4j_util import build_graph, entity_query, rel_query
 from deploy.demo import test
-
-# graph = Graph("http://localhost:7474", username="neo4j", password="root")
 
 def change_list2json(rel_triple_list):
     res = {"nodes": [], "edges": []}
@@ -53,7 +52,14 @@ def sent_split(text):
 def flask_server():
     
     app = Flask(__name__)  # 创建一个Flask应用
-    neo4j_graph = Graph("http://localhost:7474", username="neo4j", password="root")  # 连接数据库
+    app.config['SECRET_KEY'] = os.environ.get('FLASK_SECRET_KEY', os.urandom(24).hex())
+
+    neo4j_url = os.environ.get('NEO4J_URL', 'http://localhost:7474')
+    neo4j_user = os.environ.get('NEO4J_USER', 'neo4j')
+    neo4j_password = os.environ.get('NEO4J_PASSWORD')
+    if not neo4j_password:
+        raise RuntimeError('NEO4J_PASSWORD environment variable is required')
+    neo4j_graph = Graph(neo4j_url, username=neo4j_user, password=neo4j_password)  # 连接数据库
     @app.route("/")  # 创建路由
     def index():
         return render_template("index_neo4j.html", version='V 1.0.0')
@@ -61,10 +67,11 @@ def flask_server():
     @app.route("/query", methods=["POST"])
     def query():
         res = {}
-        text = request.values['text']
+        text = request.form.get('text', '').strip()
+        if len(text) > 10000:
+            return jsonify({"error": "Input text exceeds maximum length"}), 400
         if not text:
-            res["result"] = "error"
-            return jsonify(res)
+            return jsonify({"error": "Text input is required"}), 400
         setences_list = sent_split(text)
         sentences_map_list = [{"text": text} for text in setences_list]
         path_test = '../deploy/test.json'
@@ -86,15 +93,18 @@ def flask_server():
     
     @app.route('/query_entity', methods=['POST'])
     def query_entity():
-        name_entity = request.values['name_entity']
+        name_entity = request.form.get('name_entity', '').strip()
+        if not name_entity or len(name_entity) > 200:
+            return jsonify({"error": "Invalid entity name"}), 400
         rel_outgoing, rel_incoming = entity_query(name_entity, neo4j_graph)
         res_query = change_list2json([rel_outgoing, rel_incoming])
         return jsonify(res_query)
 
     @app.route('/query_rel', methods=['POST'])
     def query_rel():
-        name_rel = request.values['name_rel']
-        print(name_rel)
+        name_rel = request.form.get('name_rel', '').strip()
+        if not name_rel or len(name_rel) > 200:
+            return jsonify({"error": "Invalid relation name"}), 400
         res_query = rel_query(name_rel, neo4j_graph)
         res_query = change_list2json(res_query)
         return jsonify(res_query)
