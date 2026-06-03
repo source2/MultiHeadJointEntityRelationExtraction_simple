@@ -14,14 +14,10 @@ import torch.nn.functional as F
 from torchcrf import CRF
 import numpy as np
 from utils.config import USE_CUDA
+from utils.common import setup_seed, masked_bce_loss, create_relation_weights
 # from utils.FocalLoss import Focal_loss
 import json
 from transformers import AlbertModel, BertModel
-
-
-def setup_seed(seed):
-    torch.manual_seed(seed)
-    torch.cuda.manual_seed_all(seed)
 
 
 class JointModel(nn.Module):
@@ -75,17 +71,8 @@ class JointModel(nn.Module):
         self.token_type_embedding = nn.Embedding(config.num_token_type, config.token_type_dim)
         self.rel_embedding = nn.Embedding(config.num_relations, config.rel_emb_size)
         
-        if USE_CUDA:
-            self.weights_rel = (torch.ones(self.config.num_relations) * 50).cuda()
-        else:
-            self.weights_rel = torch.ones(self.config.num_relations) * 50
-        self.weights_rel[0] = 1
-
-        if USE_CUDA:
-            self.pos_weights_rel = (torch.ones(self.config.num_relations) * 20).cuda()
-        else:
-            self.pos_weights_rel = torch.ones(self.config.num_relations) * 20
-        self.pos_weights_rel[0] = 1
+        self.weights_rel = create_relation_weights(self.config.num_relations, 50, 1)
+        self.pos_weights_rel = create_relation_weights(self.config.num_relations, 20, 1)
         
         self.dropout_embedding_layer = torch.nn.Dropout(config.dropout_embedding)
         self.crf_model = CRF(self.num_token_type, batch_first=True)
@@ -206,7 +193,7 @@ class JointModel(nn.Module):
         selection_logits = torch.einsum('bijh,rh->birj', uv, self.rel_embedding.weight)
         selection_logits = selection_logits.permute(0,1,3,2)
         if not is_test:
-            loss_rel = self.masked_BCEloss(data_item['mask_tokens'], selection_logits, data_item['pred_rel_matrix'], self.weights_rel)  # 要把分类放在第二维度
+            loss_rel = masked_bce_loss(data_item['mask_tokens'], selection_logits, data_item['pred_rel_matrix'], self.weights_rel, self.pos_weights_rel, self.config.num_relations)  # 要把分类放在第二维度
             # loss_rel = self.focal_loss(rel_score_prob, data_item['pred_rel_matrix'])
         rel_score_prob = torch.sigmoid(selection_logits)
         rel_score_prob = rel_score_prob - (self.config.threshold_rel - 0.5)  # 超过了一定阈值之后才能判断关系
@@ -216,16 +203,5 @@ class JointModel(nn.Module):
 
         return loss_ner, loss_rel, pred_ner, pred_rel
         
-    def masked_BCEloss(self, mask, selection_logits, selection_gold, weights_rel):
-        selection_mask = (mask.unsqueeze(2) *
-                          mask.unsqueeze(1)).unsqueeze(3).expand(-1, -1, -1, self.config.num_relations)
-        gold_predicate_matrix_one_hot = F.one_hot(selection_gold, self.config.num_relations)
-        selection_loss = F.binary_cross_entropy_with_logits(selection_logits,
-                                                            gold_predicate_matrix_one_hot.float(),
-                                                            weight=self.weights_rel,
-                                                            pos_weight=self.pos_weights_rel,
-                                                            reduction='none')
-        selection_loss = selection_loss.masked_select(selection_mask).sum()
-        selection_loss /= mask.sum()
-        return selection_loss
+
 
